@@ -152,6 +152,7 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
         Executors.newSingleThreadExecutor().execute(() -> {
             applyV1011DataFixIfNeeded();
             applyV1013DataFixIfNeeded();
+            applyV1014DataFixIfNeeded();
             db.medicationDao().removeDuplicateKeys();
             List<MedicationEntity> meds = db.medicationDao().getAllMedications();
 
@@ -162,7 +163,9 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
                 prefs.setCurrentDayTracker(todayDate);
             } else if (!trackedDay.equals(todayDate)) {
                 // New day! If yesterday was marked taken, active pills count at end of yesterday becomes yesterdayCount
-                if (prefs.isTakenForDate(trackedDay)) {
+                boolean previousIntakeDone = prefs.isTakenForDate(trackedDay) ||
+                        (!prefs.getLastIntakeDate().isEmpty() && !prefs.getLastIntakeDate().equals(todayDate));
+                if (previousIntakeDone) {
                     for (MedicationEntity med : meds) {
                         med.setYesterdayCount(med.getActivePillsCount());
                         db.medicationDao().update(med);
@@ -200,6 +203,103 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
                 evaluatePharmacyAlerts(meds);
             });
         });
+    }
+
+    private void applyV1014DataFixIfNeeded() {
+        if (!prefs.isV1014FixApplied()) {
+            prefs.setV1014FixApplied(true);
+
+            // Folcres: set to 3 active pills, yesterdayCount = 4
+            MedicationEntity folcres = db.medicationDao().getMedicationByKey("folcres");
+            if (folcres != null) {
+                boolean[] slots = folcres.getSlotsArray();
+                int count = 0;
+                for (int i = 0; i < slots.length; i++) {
+                    if (slots[i]) {
+                        count++;
+                        if (count > 3) {
+                            slots[i] = false;
+                        }
+                    }
+                }
+                folcres.setSlotsArray(slots);
+                folcres.setYesterdayCount(4);
+                db.medicationDao().update(folcres);
+            }
+
+            // Minoxidil: set to 3 active pills, yesterdayCount = 4
+            MedicationEntity minox = db.medicationDao().getMedicationByKey("minoxidil");
+            if (minox != null) {
+                boolean[] slots = minox.getSlotsArray();
+                int count = 0;
+                for (int i = 0; i < slots.length; i++) {
+                    if (slots[i]) {
+                        count++;
+                        if (count > 3) {
+                            slots[i] = false;
+                        }
+                    }
+                }
+                minox.setSlotsArray(slots);
+                minox.setYesterdayCount(4);
+                db.medicationDao().update(minox);
+            }
+
+            // Vitamin D: set to 3 active pills, yesterdayCount = 4
+            MedicationEntity vitd = db.medicationDao().getMedicationByKey("vitamind");
+            if (vitd != null) {
+                boolean[] slots = vitd.getSlotsArray();
+                int count = 0;
+                for (int i = 0; i < slots.length; i++) {
+                    if (slots[i]) {
+                        count++;
+                        if (count > 3) {
+                            slots[i] = false;
+                        }
+                    }
+                }
+                vitd.setSlotsArray(slots);
+                vitd.setYesterdayCount(4);
+                db.medicationDao().update(vitd);
+            }
+
+            // Mark today as taken
+            String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+            String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+            prefs.setLastIntakeDate(todayStr);
+            prefs.setLastIntakeTime(timeStr);
+            prefs.setMedicationTakenDate("folcres", todayStr);
+            prefs.setMedicationTakenDate("minoxidil", todayStr);
+            prefs.setMedicationTakenDate("vitamind", todayStr);
+            prefs.setCurrentDayTracker(todayStr);
+
+            IntakeRecordEntity todayRecord = db.intakeRecordDao().getRecordForDate(todayStr);
+            if (todayRecord != null) {
+                todayRecord.setFolcresRemaining(3);
+                todayRecord.setMinoxidilRemaining(3);
+                todayRecord.setVitaminDRemaining(3);
+                db.intakeRecordDao().insert(todayRecord);
+            } else {
+                todayRecord = new IntakeRecordEntity(
+                        System.currentTimeMillis(),
+                        todayStr,
+                        timeStr,
+                        3,
+                        3,
+                        3,
+                        "Manual Dashboard"
+                );
+                db.intakeRecordDao().insert(todayRecord);
+            }
+
+            IntakeRecordEntity yesterdayRecord = db.intakeRecordDao().getRecordForDate("2026-11-08");
+            if (yesterdayRecord != null) {
+                yesterdayRecord.setFolcresRemaining(4);
+                yesterdayRecord.setMinoxidilRemaining(4);
+                yesterdayRecord.setVitaminDRemaining(4);
+                db.intakeRecordDao().insert(yesterdayRecord);
+            }
+        }
     }
 
     private void applyV1013DataFixIfNeeded() {

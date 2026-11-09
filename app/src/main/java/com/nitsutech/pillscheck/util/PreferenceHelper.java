@@ -209,4 +209,14 @@ public class PreferenceHelper {
     public void setV1013FixApplied(boolean applied) {
         prefs.edit().putBoolean(KEY_V1013_FIX, applied).apply();
     }
+
+    private static final String KEY_V1014_FIX = "v1014_data_fix_applied";
+
+    public boolean isV1014FixApplied() {
+        return prefs.getBoolean(KEY_V1014_FIX, false);
+    }
+
+    public void setV1014FixApplied(boolean applied) {
+        prefs.edit().putBoolean(KEY_V1014_FIX, applied).apply();
+    }
 }

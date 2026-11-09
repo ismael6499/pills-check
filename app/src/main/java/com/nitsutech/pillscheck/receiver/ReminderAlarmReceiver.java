@@ -58,16 +58,7 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        // Action 1: Take Now
-        Intent takeIntent = new Intent(context, NotificationActionReceiver.class);
-        takeIntent.setAction(NotificationActionReceiver.ACTION_TAKE_NOW);
-        takeIntent.setPackage(context.getPackageName());
-        PendingIntent takePendingIntent = PendingIntent.getBroadcast(
-                context, 1, takeIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-
-        // Action 2: Snooze 1h
+        // Action 1: Snooze 1h
         Intent snoozeIntent = new Intent(context, NotificationActionReceiver.class);
         snoozeIntent.setAction(NotificationActionReceiver.ACTION_SNOOZE);
         snoozeIntent.setPackage(context.getPackageName());
@@ -76,7 +67,7 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        // Action 3: Silence Today
+        // Action 2: Silence Today
         Intent silenceIntent = new Intent(context, NotificationActionReceiver.class);
         silenceIntent.setAction(NotificationActionReceiver.ACTION_SILENCE_TODAY);
         silenceIntent.setPackage(context.getPackageName());
@@ -98,7 +89,6 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
                 .setSound(alarmSound)
                 .setVibrate(new long[]{0, 300, 200, 300})
                 .setContentIntent(contentPendingIntent)
-                .addAction(0, context.getString(R.string.notif_action_take), takePendingIntent)
                 .addAction(0, context.getString(R.string.notif_action_snooze), snoozePendingIntent)
                 .addAction(0, context.getString(R.string.notif_action_silence), silencePendingIntent);
 
