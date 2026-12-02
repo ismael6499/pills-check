@@ -12,6 +12,7 @@ import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import androidx.annotation.Nullable;
 
@@ -77,9 +78,14 @@ public class BlisterCanvasView extends View {
     }
 
     public void configure(int rows, int cols, String blisterType, boolean[] slots) {
-        this.rows = Math.max(1, rows);
-        this.cols = Math.max(1, cols);
-        this.blisterType = blisterType != null ? blisterType : "silver_round_blue";
+        int newRows = Math.max(1, rows);
+        int newCols = Math.max(1, cols);
+        String newType = blisterType != null ? blisterType : "silver_round_blue";
+        boolean layoutChanged = (newRows != this.rows) || (newCols != this.cols) || !newType.equals(this.blisterType);
+
+        this.rows = newRows;
+        this.cols = newCols;
+        this.blisterType = newType;
 
         int total = isFolcresStaggered() ? 30 : (this.rows * this.cols);
         this.slotStates = new boolean[total];
@@ -93,7 +99,9 @@ public class BlisterCanvasView extends View {
             slotY = new float[total];
             slotRadius = new float[total];
         }
-        requestLayout();
+        if (layoutChanged) {
+            requestLayout();
+        }
         invalidate();
     }
 
@@ -499,7 +507,9 @@ public class BlisterCanvasView extends View {
             case MotionEvent.ACTION_MOVE:
                 if (draggedSlotIndex >= 0 && slotStates[draggedSlotIndex]) {
                     float dist = (float) Math.hypot(x - dragStartX, y - dragStartY);
-                    if (dist > dpToPx(7)) {
+                    int touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    float dragThreshold = Math.max(dpToPx(12), touchSlop);
+                    if (dist > dragThreshold) {
                         if (!isDragging) {
                             isDragging = true;
                             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -533,13 +543,17 @@ public class BlisterCanvasView extends View {
                     invalidate();
                     return true;
                 } else {
-                    int touchedIndex = getTouchedSlotIndex(x, y);
-                    if (touchedIndex >= 0 && touchedIndex < slotStates.length) {
-                        slotStates[touchedIndex] = !slotStates[touchedIndex];
-                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                        invalidate();
-                        if (listener != null) {
-                            listener.onSlotToggled(touchedIndex, slotStates[touchedIndex], getRemainingCount());
+                    int touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    float moveDist = (float) Math.hypot(x - dragStartX, y - dragStartY);
+                    float tapSlop = Math.max(dpToPx(18), touchSlop * 2f);
+                    if (moveDist <= tapSlop) {
+                        int touchedIndex = (draggedSlotIndex >= 0) ? draggedSlotIndex : getTouchedSlotIndex(x, y);
+                        if (touchedIndex >= 0 && touchedIndex < slotStates.length) {
+                            slotStates[touchedIndex] = !slotStates[touchedIndex];
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                            if (listener != null) {
+                                listener.onSlotToggled(touchedIndex, slotStates[touchedIndex], getRemainingCount());
+                            }
                         }
                     }
                     isDragging = false;

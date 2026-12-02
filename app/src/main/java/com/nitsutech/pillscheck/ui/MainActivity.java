@@ -21,6 +21,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.SimpleItemAnimator;
 
 import com.nitsutech.pillscheck.R;
 import com.nitsutech.pillscheck.data.AppDatabase;
@@ -38,7 +39,6 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity implements MedicationAdapter.OnStockChangeListener {
 
@@ -146,10 +146,14 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
         adapter = new MedicationAdapter(this, this);
         rvMedications.setLayoutManager(new LinearLayoutManager(this));
         rvMedications.setAdapter(adapter);
+        RecyclerView.ItemAnimator animator = rvMedications.getItemAnimator();
+        if (animator instanceof SimpleItemAnimator) {
+            ((SimpleItemAnimator) animator).setSupportsChangeAnimations(false);
+        }
     }
 
     private void loadDashboardData() {
-        Executors.newSingleThreadExecutor().execute(() -> {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
             applyV1011DataFixIfNeeded();
             applyV1013DataFixIfNeeded();
             applyV1014DataFixIfNeeded();
@@ -472,56 +476,116 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
     }
 
     private void handleMainActionClick() {
-        Executors.newSingleThreadExecutor().execute(() -> {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
             List<MedicationEntity> meds = db.medicationDao().getAllMedications();
-            // Save snapshot before intake
-            List<String> slotSnapshots = new java.util.ArrayList<>();
-            for (MedicationEntity m : meds) {
-                slotSnapshots.add(m.getKey() + ":::" + m.getActiveSlotsJson());
-            }
-            prefs.setLastIntakeSnapshot(new com.google.gson.Gson().toJson(slotSnapshots));
             String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
 
-            int folcresRemaining = 0;
-            int minoxRemaining = 0;
-            int vitDRemaining = 0;
-
+            List<MedicationEntity> emptyPendingMeds = new java.util.ArrayList<>();
             for (MedicationEntity med : meds) {
-                if (med.isPendingToday(prefs, todayStr)) {
-                    med.consumeOnePill();
-                    db.medicationDao().update(med);
-                    prefs.setMedicationTakenDate(med.getKey(), todayStr);
-                    GoogleTasksManager.getInstance(MainActivity.this).onMedicationTaken(med);
+                if (med.isPendingToday(prefs, todayStr) && med.getActivePillsCount() == 0) {
+                    emptyPendingMeds.add(med);
                 }
-
-                int remaining = med.getActivePillsCount();
-                if ("folcres".equals(med.getKey())) folcresRemaining = remaining;
-                else if ("minoxidil".equals(med.getKey())) minoxRemaining = remaining;
-                else if ("vitamind".equals(med.getKey())) vitDRemaining = remaining;
             }
 
-            IntakeRecordEntity record = new IntakeRecordEntity(
-                    System.currentTimeMillis(),
-                    todayStr,
-                    timeStr,
-                    folcresRemaining,
-                    minoxRemaining,
-                    vitDRemaining,
-                    "Manual Dashboard"
-            );
-            db.intakeRecordDao().insert(record);
+            if (!emptyPendingMeds.isEmpty()) {
+                runOnUiThread(() -> showEmptyBlisterDialog(meds, emptyPendingMeds));
+                return;
+            }
 
-            prefs.setLastIntakeDate(todayStr);
-            prefs.setLastIntakeTime(timeStr);
+            performConsumeIntake(meds, false);
+        });
+    }
 
-            AlarmScheduler.scheduleNextReminder(MainActivity.this);
-            GoogleTasksManager.getInstance(MainActivity.this).onAllMedicationsTaken();
+    private void showEmptyBlisterDialog(List<MedicationEntity> allMeds, List<MedicationEntity> emptyPendingMeds) {
+        StringBuilder sb = new StringBuilder();
+        boolean allHaveReserve = true;
+        for (int i = 0; i < emptyPendingMeds.size(); i++) {
+            MedicationEntity med = emptyPendingMeds.get(i);
+            if (i > 0) sb.append("\n");
+            if (med.getReserveBlisters() > 0) {
+                sb.append(getString(R.string.dialog_empty_blister_item_reserve, med.getName(), med.getReserveBlisters()));
+            } else {
+                sb.append(getString(R.string.dialog_empty_blister_item_none, med.getName()));
+                allHaveReserve = false;
+            }
+        }
 
-            runOnUiThread(() -> {
-                Toast.makeText(MainActivity.this, R.string.notif_taken_toast, Toast.LENGTH_SHORT).show();
-                loadDashboardData();
-            });
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_empty_blister_title)
+                .setNegativeButton(R.string.dialog_cancel, null);
+
+        if (allHaveReserve) {
+            builder.setMessage(getString(R.string.dialog_empty_blister_msg, sb.toString()))
+                    .setPositiveButton(R.string.btn_renew_and_take, (dialog, which) ->
+                            AppDatabase.databaseWriteExecutor.execute(() -> performConsumeIntake(allMeds, true)))
+                    .setNeutralButton(R.string.btn_go_to_stock, (dialog, which) ->
+                            startActivity(new Intent(MainActivity.this, StockManagementActivity.class)));
+        } else {
+            builder.setMessage(getString(R.string.dialog_empty_blister_no_stock_msg, sb.toString()))
+                    .setPositiveButton(R.string.btn_go_to_stock, (dialog, which) ->
+                            startActivity(new Intent(MainActivity.this, StockManagementActivity.class)));
+        }
+
+        builder.show();
+    }
+
+    private void performConsumeIntake(List<MedicationEntity> meds, boolean renewEmptyWithReserve) {
+        String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+
+        if (renewEmptyWithReserve) {
+            for (MedicationEntity med : meds) {
+                if (med.isPendingToday(prefs, todayStr) && med.getActivePillsCount() == 0 && med.getReserveBlisters() > 0) {
+                    med.openNewBlister();
+                }
+            }
+        }
+
+        // Save snapshot before intake
+        List<String> slotSnapshots = new java.util.ArrayList<>();
+        for (MedicationEntity m : meds) {
+            slotSnapshots.add(m.getKey() + ":::" + m.getActiveSlotsJson());
+        }
+        prefs.setLastIntakeSnapshot(new com.google.gson.Gson().toJson(slotSnapshots));
+
+        int folcresRemaining = 0;
+        int minoxRemaining = 0;
+        int vitDRemaining = 0;
+
+        for (MedicationEntity med : meds) {
+            if (med.isPendingToday(prefs, todayStr)) {
+                med.consumeOnePill();
+                db.medicationDao().update(med);
+                prefs.setMedicationTakenDate(med.getKey(), todayStr);
+                GoogleTasksManager.getInstance(MainActivity.this).onMedicationTaken(med);
+            }
+
+            int remaining = med.getActivePillsCount();
+            if ("folcres".equals(med.getKey())) folcresRemaining = remaining;
+            else if ("minoxidil".equals(med.getKey())) minoxRemaining = remaining;
+            else if ("vitamind".equals(med.getKey())) vitDRemaining = remaining;
+        }
+
+        IntakeRecordEntity record = new IntakeRecordEntity(
+                System.currentTimeMillis(),
+                todayStr,
+                timeStr,
+                folcresRemaining,
+                minoxRemaining,
+                vitDRemaining,
+                "Manual Dashboard"
+        );
+        db.intakeRecordDao().insert(record);
+
+        prefs.setLastIntakeDate(todayStr);
+        prefs.setLastIntakeTime(timeStr);
+
+        AlarmScheduler.scheduleNextReminder(MainActivity.this);
+        GoogleTasksManager.getInstance(MainActivity.this).onAllMedicationsTaken();
+
+        runOnUiThread(() -> {
+            Toast.makeText(MainActivity.this, R.string.notif_taken_toast, Toast.LENGTH_SHORT).show();
+            loadDashboardData();
         });
     }
 
@@ -530,7 +594,7 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
                 .setTitle(R.string.dialog_undo_title)
                 .setMessage(R.string.dialog_undo_msg)
                 .setPositiveButton(R.string.dialog_confirm, (dialog, which) -> {
-                    Executors.newSingleThreadExecutor().execute(() -> {
+                    AppDatabase.databaseWriteExecutor.execute(() -> {
                         String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
                         IntakeRecordEntity todayRecord = db.intakeRecordDao().getRecordForDate(todayStr);
                         if (todayRecord != null) {
@@ -610,6 +674,34 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
     @Override
     public void onStockChanged() {
         loadDashboardData();
+    }
+
+    @Override
+    public void onSlotToggled() {
+        List<MedicationEntity> meds = adapter.getItems();
+        String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        int pendingCount = 0;
+        for (MedicationEntity med : meds) {
+            if (med.isPendingToday(prefs, todayStr)) {
+                pendingCount++;
+            }
+        }
+        boolean allTakenManually = (pendingCount == 0 && !meds.isEmpty());
+
+        if (allTakenManually && !prefs.isTakenForDate(todayStr)) {
+            String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+            prefs.setLastIntakeDate(todayStr);
+            prefs.setLastIntakeTime(timeStr);
+            AlarmScheduler.scheduleNextReminder(MainActivity.this);
+            GoogleTasksManager.getInstance(MainActivity.this).onAllMedicationsTaken();
+        } else if (!allTakenManually && prefs.isTakenForDate(todayStr)) {
+            prefs.setLastIntakeDate("");
+            prefs.setLastIntakeTime("");
+            AlarmScheduler.scheduleNextReminder(MainActivity.this);
+        }
+
+        updateIntakeStatusUI(meds);
+        evaluatePharmacyAlerts(meds);
     }
 
     private void checkPermissions() {

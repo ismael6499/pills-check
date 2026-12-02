@@ -22,12 +22,12 @@ import com.google.android.material.button.MaterialButton;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 
 public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.ViewHolder> {
 
     public interface OnStockChangeListener {
         void onStockChanged();
+        void onSlotToggled();
     }
 
     private final Context context;
@@ -140,7 +140,7 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
             blisterCanvas.setHighlightedSlotIndex(nextSlotToTake);
 
             blisterCanvas.setOnSlotClickListener((slotIndex, isFilled, remainingCount) -> {
-                boolean[] currentSlots = blisterCanvas.getSlotStates();
+                boolean[] currentSlots = blisterCanvas.getSlotStates().clone();
                 med.setSlotsArray(currentSlots);
 
                 tvBadge.setText(context.getString(R.string.label_active_blister, remainingCount, med.getBlisterCapacity()));
@@ -151,15 +151,28 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
                         prefs.setMedicationTakenDate(med.getKey(), todayStr);
                     } else {
                         prefs.setMedicationTakenDate(med.getKey(), "");
+                        if (prefs.isTakenForDate(todayStr)) {
+                            prefs.setLastIntakeDate("");
+                            prefs.setLastIntakeTime("");
+                        }
                     }
                 }
-                Executors.newSingleThreadExecutor().execute(() -> {
+
+                boolean completedNow = med.isTakenToday(prefs, todayStr);
+                if (cardRoot != null) {
+                    cardRoot.setBackgroundResource(completedNow ? R.drawable.bg_card_rounded_completed : R.drawable.bg_card_rounded);
+                }
+                blisterCanvas.setHighlightedSlotIndex(completedNow ? -1 : med.getNextSlotToTakeIndex());
+
+                AppDatabase.databaseWriteExecutor.execute(() -> {
                     AppDatabase.getInstance(context).medicationDao().update(med);
-                    GoogleTasksManager.getInstance(context).onMedicationTaken(med);
+                    if (!isFilled && med.getYesterdayCount() > 0 && remainingCount < med.getYesterdayCount()) {
+                        GoogleTasksManager.getInstance(context).onMedicationTaken(med);
+                    }
                 });
 
                 if (stockListener != null) {
-                    stockListener.onStockChanged();
+                    stockListener.onSlotToggled();
                 }
             });
 
@@ -173,24 +186,18 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
                     .setTitle(R.string.dialog_open_blister_title)
                     .setMessage(context.getString(R.string.dialog_open_blister_msg, med.getBlisterCapacity(), med.getName()))
                     .setPositiveButton(R.string.dialog_confirm, (dialog, which) -> {
-                        if (med.getReserveBlisters() > 0) {
-                            med.setReserveBlisters(med.getReserveBlisters() - 1);
-                        }
-                        boolean[] newSlots = new boolean[med.getBlisterCapacity()];
-                        for (int i = 0; i < newSlots.length; i++) {
-                            newSlots[i] = true;
-                        }
-                        med.setSlotsArray(newSlots);
-                        med.setYesterdayCount(med.getBlisterCapacity());
+                        med.openNewBlister();
 
-                        Executors.newSingleThreadExecutor().execute(() -> {
+                        AppDatabase.databaseWriteExecutor.execute(() -> {
                             AppDatabase.getInstance(context).medicationDao().update(med);
+                            itemView.post(() -> {
+                                if (stockListener != null) {
+                                    stockListener.onStockChanged();
+                                }
+                            });
                         });
 
                         notifyItemChanged(getAdapterPosition());
-                        if (stockListener != null) {
-                            stockListener.onStockChanged();
-                        }
                     })
                     .setNegativeButton(R.string.dialog_cancel, null)
                     .show();
@@ -209,11 +216,13 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
                             // Add 1 standard box
                             int blistersInBox = Math.max(1, med.getStandardBoxPills() / med.getBlisterCapacity());
                             med.setReserveBlisters(med.getReserveBlisters() + blistersInBox);
-                            Executors.newSingleThreadExecutor().execute(() -> {
+                            AppDatabase.databaseWriteExecutor.execute(() -> {
                                 AppDatabase.getInstance(context).medicationDao().update(med);
+                                itemView.post(() -> {
+                                    if (stockListener != null) stockListener.onStockChanged();
+                                });
                             });
                             notifyItemChanged(getAdapterPosition());
-                            if (stockListener != null) stockListener.onStockChanged();
                         } else {
                             // Custom amount input
                             promptCustomAmount(med);
@@ -241,11 +250,13 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
                                 med.setReserveBlisters(med.getReserveBlisters() + addedBlisters);
                                 med.setReserveLoosePills(med.getReserveLoosePills() + addedLoose);
 
-                                Executors.newSingleThreadExecutor().execute(() -> {
+                                AppDatabase.databaseWriteExecutor.execute(() -> {
                                     AppDatabase.getInstance(context).medicationDao().update(med);
+                                    itemView.post(() -> {
+                                        if (stockListener != null) stockListener.onStockChanged();
+                                    });
                                 });
                                 notifyItemChanged(getAdapterPosition());
-                                if (stockListener != null) stockListener.onStockChanged();
                             } catch (NumberFormatException e) {
                                 Toast.makeText(context, "Invalid number", Toast.LENGTH_SHORT).show();
                             }
@@ -275,11 +286,13 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
                             try {
                                 int val = Math.max(0, Integer.parseInt(str));
                                 med.setYesterdayCount(val);
-                                Executors.newSingleThreadExecutor().execute(() -> {
+                                AppDatabase.databaseWriteExecutor.execute(() -> {
                                     AppDatabase.getInstance(context).medicationDao().update(med);
+                                    itemView.post(() -> {
+                                        if (stockListener != null) stockListener.onStockChanged();
+                                    });
                                 });
                                 tvYesterdayPost.setText(context.getString(R.string.label_yesterday_post, val));
-                                if (stockListener != null) stockListener.onStockChanged();
                             } catch (NumberFormatException ignored) {}
                         }
                     })
