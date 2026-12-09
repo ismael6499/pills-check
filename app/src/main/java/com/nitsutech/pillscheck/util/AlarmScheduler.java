@@ -1,6 +1,7 @@
 package com.nitsutech.pillscheck.util;
 
 import android.app.AlarmManager;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -27,6 +28,10 @@ public class AlarmScheduler {
         // Check if already taken or silenced for today
         boolean takenToday = prefs.isTakenForDate(todayStr);
         boolean silencedToday = prefs.isSilencedForDate(todayStr);
+
+        if (takenToday || silencedToday) {
+            cancelReminderNotification(context);
+        }
 
         Calendar now = Calendar.getInstance();
 
@@ -124,5 +129,14 @@ public class AlarmScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         alarmManager.cancel(pendingIntent);
+        cancelReminderNotification(context);
+    }
+
+    public static void cancelReminderNotification(Context context) {
+        if (context == null) return;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancel(ReminderAlarmReceiver.NOTIFICATION_ID);
+        }
     }
 }

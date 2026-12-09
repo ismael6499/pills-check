@@ -431,6 +431,7 @@ public class MainActivity extends AppCompatActivity implements MedicationAdapter
         boolean allTaken = allTakenPref || (totalMeds > 0 && pendingCount == 0);
 
         if (allTaken) {
+            AlarmScheduler.cancelReminderNotification(this);
             tvTodayStatusBadge.setText(R.string.status_taken_all);
             tvTodayStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.accent_green));
             tvTodayTakenTime.setVisibility(View.VISIBLE);

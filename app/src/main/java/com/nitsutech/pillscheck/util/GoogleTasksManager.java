@@ -418,6 +418,7 @@ public class GoogleTasksManager {
 
                         prefs.setLastIntakeDate(todayDateStr);
                         prefs.setLastIntakeTime(timeStr);
+                        AlarmScheduler.scheduleNextReminder(context);
                         modifiedLocally = true;
                     }
                 } else {
@@ -429,14 +430,15 @@ public class GoogleTasksManager {
                         if (taskCompletedToday && med.isPendingToday(prefs, todayDateStr)) {
                             med.consumeOnePill();
                             db.medicationDao().update(med);
+                            prefs.setMedicationTakenDate(med.getKey(), todayDateStr);
                             modifiedLocally = true;
                         }
                     }
 
-                    // Check if all meds are now below yesterday count
-                    boolean allTakenNow = true;
+                    // Check if all meds are now taken today
+                    boolean allTakenNow = !meds.isEmpty();
                     for (MedicationEntity med : meds) {
-                        if (med.getActivePillsCount() >= med.getYesterdayCount()) {
+                        if (med.isPendingToday(prefs, todayDateStr)) {
                             allTakenNow = false;
                             break;
                         }
@@ -445,6 +447,10 @@ public class GoogleTasksManager {
                         String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
                         prefs.setLastIntakeDate(todayDateStr);
                         prefs.setLastIntakeTime(timeStr);
+                        modifiedLocally = true;
+                    }
+                    if (prefs.isTakenForDate(todayDateStr)) {
+                        AlarmScheduler.scheduleNextReminder(context);
                     }
                 }
 

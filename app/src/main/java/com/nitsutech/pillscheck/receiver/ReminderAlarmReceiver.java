@@ -33,7 +33,8 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
         String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
 
         if (prefs.isTakenForDate(todayStr) || prefs.isSilencedForDate(todayStr)) {
-            // Already handled today; schedule next day
+            // Already handled today; clear any lingering notification and schedule next day
+            AlarmScheduler.cancelReminderNotification(context);
             AlarmScheduler.scheduleNextReminder(context);
             return;
         }

@@ -1,6 +1,5 @@
 package com.nitsutech.pillscheck.receiver;
 
-import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -24,10 +23,7 @@ public class NotificationActionReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null || intent.getAction() == null) return;
 
-        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) {
-            nm.cancel(ReminderAlarmReceiver.NOTIFICATION_ID);
-        }
+        AlarmScheduler.cancelReminderNotification(context);
 
         PreferenceHelper prefs = new PreferenceHelper(context);
         String action = intent.getAction();
