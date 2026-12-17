@@ -166,13 +166,7 @@ public class StockManagementAdapter extends RecyclerView.Adapter<StockManagement
         }
 
         private void openReserveBlister(MedicationEntity med, boolean alreadyTakenToday) {
-            if (med.getReserveBlisters() > 0) {
-                med.setReserveBlisters(med.getReserveBlisters() - 1);
-            }
-            boolean[] newSlots = new boolean[med.getBlisterCapacity()];
-            java.util.Arrays.fill(newSlots, true);
-            med.setSlotsArray(newSlots);
-            med.setYesterdayCount(med.getBlisterCapacity());
+            med.openNewBlister(alreadyTakenToday);
 
             com.nitsutech.pillscheck.util.PreferenceHelper prefs = new com.nitsutech.pillscheck.util.PreferenceHelper(context);
             String todayStr = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
@@ -180,6 +174,10 @@ public class StockManagementAdapter extends RecyclerView.Adapter<StockManagement
                 prefs.setMedicationTakenDate(med.getKey(), todayStr);
             } else {
                 prefs.setMedicationTakenDate(med.getKey(), "");
+                if (prefs.isTakenForDate(todayStr)) {
+                    prefs.setLastIntakeDate("");
+                    prefs.setLastIntakeTime("");
+                }
             }
             saveAndNotify(med);
         }

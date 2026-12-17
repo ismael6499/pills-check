@@ -284,12 +284,18 @@ public class MedicationEntity {
     }
 
     public void openNewBlister() {
+        openNewBlister(false);
+    }
+
+    public void openNewBlister(boolean alreadyTakenToday) {
         if (reserveBlisters > 0) {
             reserveBlisters--;
         }
         boolean[] newSlots = new boolean[blisterCapacity];
         java.util.Arrays.fill(newSlots, true);
         setSlotsArray(newSlots);
-        setYesterdayCount(blisterCapacity);
+        if (!alreadyTakenToday) {
+            setYesterdayCount(blisterCapacity);
+        }
     }
 }

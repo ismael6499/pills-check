@@ -182,25 +182,53 @@ public class MedicationAdapter extends RecyclerView.Adapter<MedicationAdapter.Vi
         }
 
         private void showOpenBlisterDialog(MedicationEntity med) {
-            new AlertDialog.Builder(context)
-                    .setTitle(R.string.dialog_open_blister_title)
-                    .setMessage(context.getString(R.string.dialog_open_blister_msg, med.getBlisterCapacity(), med.getName()))
-                    .setPositiveButton(R.string.dialog_confirm, (dialog, which) -> {
-                        med.openNewBlister();
+            com.nitsutech.pillscheck.util.PreferenceHelper prefs = new com.nitsutech.pillscheck.util.PreferenceHelper(context);
+            String todayStr = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
 
-                        AppDatabase.databaseWriteExecutor.execute(() -> {
-                            AppDatabase.getInstance(context).medicationDao().update(med);
-                            itemView.post(() -> {
-                                if (stockListener != null) {
-                                    stockListener.onStockChanged();
-                                }
-                            });
-                        });
+            if (med.isTakenToday(prefs, todayStr)) {
+                new AlertDialog.Builder(context)
+                        .setTitle(R.string.dialog_open_blister_title)
+                        .setMessage(context.getString(R.string.dialog_open_blister_already_taken_msg, med.getBlisterCapacity(), med.getName()))
+                        .setPositiveButton(R.string.dialog_confirm, (dialog, which) ->
+                                applyOpenBlister(med, true, prefs, todayStr))
+                        .setNegativeButton(R.string.dialog_cancel, null)
+                        .show();
+            } else {
+                new AlertDialog.Builder(context)
+                        .setTitle(R.string.dialog_open_blister_title)
+                        .setMessage(context.getString(R.string.dialog_open_blister_msg, med.getBlisterCapacity(), med.getName()))
+                        .setPositiveButton(R.string.dialog_open_blister_taken, (dialog, which) ->
+                                applyOpenBlister(med, true, prefs, todayStr))
+                        .setNeutralButton(R.string.dialog_open_blister_pending, (dialog, which) ->
+                                applyOpenBlister(med, false, prefs, todayStr))
+                        .setNegativeButton(R.string.dialog_cancel, null)
+                        .show();
+            }
+        }
 
-                        notifyItemChanged(getAdapterPosition());
-                    })
-                    .setNegativeButton(R.string.dialog_cancel, null)
-                    .show();
+        private void applyOpenBlister(MedicationEntity med, boolean alreadyTakenToday,
+                                      com.nitsutech.pillscheck.util.PreferenceHelper prefs, String todayStr) {
+            med.openNewBlister(alreadyTakenToday);
+            if (alreadyTakenToday) {
+                prefs.setMedicationTakenDate(med.getKey(), todayStr);
+            } else {
+                prefs.setMedicationTakenDate(med.getKey(), "");
+                if (prefs.isTakenForDate(todayStr)) {
+                    prefs.setLastIntakeDate("");
+                    prefs.setLastIntakeTime("");
+                }
+            }
+
+            AppDatabase.databaseWriteExecutor.execute(() -> {
+                AppDatabase.getInstance(context).medicationDao().update(med);
+                itemView.post(() -> {
+                    if (stockListener != null) {
+                        stockListener.onStockChanged();
+                    }
+                });
+            });
+
+            notifyItemChanged(getAdapterPosition());
         }
 
         private void showAddStockDialog(MedicationEntity med) {
